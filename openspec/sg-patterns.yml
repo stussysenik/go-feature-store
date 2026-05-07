@@ -1,0 +1,112 @@
+# ast-grep Pattern Catalog for Feature Store
+
+# Use: sg scan -c openspec/sg-patterns.yml
+
+rules:
+  # ── Concurrency Safety ──────────
+
+  - id: atomic-value-load-cast
+    pattern: $VALUE.Load().(*$TYPE)
+    message: "Verify the Load() result is non-nil before type assertion"
+    severity: warning
+
+  - id: atomic-value-store-no-copy
+    pattern: $VALUE.Store($EXPR)
+    message: "Ensure stored value is a fresh copy, not a shared mutable reference"
+    severity: warning
+
+  - id: mutex-lock-without-unlock
+    pattern: |
+      $MUTEX.Lock()
+      ...
+    message: "Lock() must have a corresponding Unlock(). Use defer if possible."
+    severity: error
+
+  # ── Allocation Hotspots ─────────
+
+  - id: make-in-loop
+    pattern: |
+      for $$$ {
+        $VAR := make($$$)
+        $$$
+      }
+    message: "make() inside loop causes allocations. Use sync.Pool or pre-allocate."
+    severity: warning
+
+  - id: append-in-loop
+    pattern: |
+      for $$$ {
+        $SLICE = append($SLICE, $$$)
+        $$$
+      }
+    message: "append() in hot loop may trigger growth allocations. Pre-allocate capacity."
+    severity: warning
+
+  - id: string-to-bytes-cast
+    pattern: '[]byte($STR)'
+    message: "[]byte(string) allocates. Use string as []byte directly via unsafe or avoid."
+    severity: info
+
+  # ── Binary Encoding ─────────────
+
+  - id: varint-decode-overflow
+    pattern: |
+      for $$$ {
+        if $X < 0x80 {
+          break
+        }
+      }
+    message: "Varint loop must check for overflow (max 10 bytes for uint64)"
+    severity: warning
+
+  - id: crc32-check-after-read
+    pattern: |
+      crc := crc32.$$$
+      ...
+    message: "CRC32 must be computed over payload + ts, then compared to stored CRC"
+    severity: warning
+
+  # ── Engine Guards ───────────────
+
+  - id: ring-buffer-modulo
+    pattern: $INDEX % $SIZE
+    message: "Use bitwise AND ($INDEX & MASK) for power-of-2 sizes"
+    severity: info
+
+  - id: map-access-unsafe
+    pattern: $MAP[$KEY]
+    message: "Bare map access in concurrent context. Must use atomic.Value or lock."
+    severity: error
+
+  # ── WAL Safety ──────────────────
+
+  - id: wal-write-without-fsync
+    pattern: |
+      $FD.Write($$$)
+      ...
+    message: "WAL write must be followed by fsync (batched)"
+    severity: warning
+
+  - id: file-open-without-append
+    pattern: os.OpenFile($PATH, $FLAGS, $PERM)
+    severity: info
+    message: "WAL files need os.O_APPEND for atomic record appends"
+
+  # ── Testing Patterns ────────────
+
+  - id: benchmark-b-setbytes
+    pattern: |
+      func Benchmark$$$($BENCH *testing.B) {
+        $$$
+        $BENCH.SetBytes($N)
+        $$$
+      }
+    message: "Good: SetBytes reports throughput in MB/s"
+
+  - id: test-func-without-t-parallel
+    pattern: |
+      func Test$$$($T *testing.T) {
+        $$$
+      }
+    message: "Consider t.Parallel() for independent tests"
+    severity: info
