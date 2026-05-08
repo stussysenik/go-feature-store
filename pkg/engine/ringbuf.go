@@ -30,15 +30,18 @@ func NewRingBuffer(capacity int) *RingBuffer {
 }
 
 func (rb *RingBuffer) Push(e codec.Event) bool {
-	t := atomic.LoadUint64(&rb.tail)
-	nxt := t + 1
-	h := atomic.LoadUint64(&rb.head)
-	if nxt-h > uint64(len(rb.buf)) {
-		return false
+	for {
+		t := atomic.LoadUint64(&rb.tail)
+		nxt := t + 1
+		h := atomic.LoadUint64(&rb.head)
+		if nxt-h > uint64(len(rb.buf)) {
+			return false
+		}
+		rb.buf[t&rb.mask] = e
+		if atomic.CompareAndSwapUint64(&rb.tail, t, nxt) {
+			return true
+		}
 	}
-	rb.buf[t&rb.mask] = e
-	atomic.StoreUint64(&rb.tail, nxt)
-	return true
 }
 
 func (rb *RingBuffer) ScanAndPrune(fn func(codec.Event) bool) int {
