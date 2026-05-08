@@ -199,3 +199,22 @@ func DecodeBatchResponses(buf []byte) ([]FeatureVector, error) {
 	}
 	return fvs, nil
 }
+
+func DecodeBatchQuery(buf []byte) ([]Query, error) {
+	count, n := Uvarint(buf)
+	if n <= 0 {
+		return nil, ErrInvalidVarint
+	}
+	pos := n
+
+	queries := make([]Query, 0, count)
+	for i := uint64(0); i < count; i++ {
+		q, n, err := DecodeQuery(buf[pos:])
+		if err != nil {
+			return nil, err
+		}
+		queries = append(queries, q)
+		pos += n
+	}
+	return queries, nil
+}

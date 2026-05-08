@@ -384,6 +384,84 @@ func TestEncodeRecord(t *testing.T) {
 	}
 }
 
+func TestCompactAndReplayWithSnapshot(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := NewWriter(Config{Dir: dir, ShardID: 0, MaxWALSize: 1})
+	if err != nil {
+		t.Fatalf("NewWriter: %v", err)
+	}
+
+	w.Append(newEvent("alice", "click", 5.0, 100))
+	w.Append(newEvent("bob", "view", 3.0, 200))
+	w.Append(newEvent("alice", "purchase", 10.0, 300))
+	w.Sync()
+	w.Close()
+
+	path := FilePathFor(dir, 0)
+	data, _ := os.ReadFile(path)
+	t.Logf("WAL size before compact: %d bytes", len(data))
+
+	w2, err := NewWriter(Config{Dir: dir, ShardID: 0, MaxWALSize: 1})
+	if err != nil {
+		t.Fatalf("NewWriter2: %v", err)
+	}
+
+	fvs := []codec.FeatureVector{
+		{UserID: "alice", SumValue10m: 15.0, CountActions1h: 2, LastEventTS: 300, IsEmpty: false},
+		{UserID: "bob", SumValue10m: 3.0, CountActions1h: 1, LastEventTS: 200, IsEmpty: false},
+	}
+	if err := w2.Compact(fvs); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+
+	w2.Append(newEvent("charlie", "click", 7.0, 400))
+	w2.Sync()
+	w2.Close()
+
+	var events []codec.Event
+	var snapshots []codec.FeatureVector
+	err = ReplayFileWithHandler(path, ReplayHandler{
+		OnEvent: func(e codec.Event) error {
+			events = append(events, e)
+			return nil
+		},
+		OnSnapshot: func(f []codec.FeatureVector) error {
+			snapshots = append(snapshots, f...)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("ReplayFile: %v", err)
+	}
+
+	if len(snapshots) != 2 {
+		t.Errorf("expected 2 snapshot entries, got %d", len(snapshots))
+	}
+	if len(events) != 1 || events[0].UserID != "charlie" {
+		t.Errorf("expected 1 event (charlie), got %d events", len(events))
+	}
+}
+
+func TestNeedsCompaction(t *testing.T) {
+	dir := t.TempDir()
+
+	w, err := NewWriter(Config{Dir: dir, ShardID: 0, MaxWALSize: 500})
+	if err != nil {
+		t.Fatalf("NewWriter: %v", err)
+	}
+
+	for i := 0; i < 100; i++ {
+		w.Append(newEvent("user", "click", 1.0, int64(i)))
+	}
+	w.Sync()
+
+	if !w.NeedsCompaction() {
+		t.Error("NeedsCompaction should be true when totalSize >= MaxWALSize")
+	}
+	w.Close()
+}
+
 func BenchmarkWriterAppend(b *testing.B) {
 	dir := b.TempDir()
 	w, err := NewWriter(Config{Dir: dir, ShardID: 0, FsyncBatch: b.N + 1})

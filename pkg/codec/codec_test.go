@@ -106,7 +106,7 @@ func TestEncodeDecodeFrame_Roundtrip(t *testing.T) {
 		{0x01, 0x02, 0x03},
 		make([]byte, 256),
 	}
-	types := []uint8{TypeEvent, TypeQuery, TypeResponse, TypeError, TypeAck, TypeBatchEvent, TypeBatchResponse}
+	types := []uint8{TypeEvent, TypeQuery, TypeResponse, TypeError, TypeAck, TypeBatchEvent, TypeBatchResponse, TypeBatchQuery}
 
 	for _, p := range payloads {
 		for _, ft := range types {
@@ -347,6 +347,37 @@ func TestEncodeDecodeBatchResponses_Roundtrip(t *testing.T) {
 	for i := range original {
 		if decoded[i].UserID != original[i].UserID {
 			t.Errorf("response[%d] UserID mismatch", i)
+		}
+	}
+}
+
+func TestEncodeDecodeBatchQuery_Roundtrip(t *testing.T) {
+	original := []Query{
+		{UserID: "user_1", Window: WindowDefault},
+		{UserID: "user_2", Window: Window10m},
+		{UserID: "user_3", Window: Window1h},
+	}
+
+	totalSize := SizeUvarint(uint64(len(original)))
+	for _, q := range original {
+		totalSize += QuerySize(q)
+	}
+	buf := make([]byte, totalSize)
+	n := EncodeBatchQuery(buf, original)
+
+	decoded, err := DecodeBatchQuery(buf[:n])
+	if err != nil {
+		t.Fatalf("DecodeBatchQuery failed: %v", err)
+	}
+	if len(decoded) != len(original) {
+		t.Fatalf("batch count mismatch: got %d, want %d", len(decoded), len(original))
+	}
+	for i := range original {
+		if decoded[i].UserID != original[i].UserID {
+			t.Errorf("query[%d] UserID mismatch: got %q, want %q", i, decoded[i].UserID, original[i].UserID)
+		}
+		if decoded[i].Window != original[i].Window {
+			t.Errorf("query[%d] Window mismatch: got %d, want %d", i, decoded[i].Window, original[i].Window)
 		}
 	}
 }

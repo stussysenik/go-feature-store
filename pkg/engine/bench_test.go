@@ -90,18 +90,19 @@ func BenchmarkFeatureMap_Get_Missing(b *testing.B) {
 
 func BenchmarkFeatureMap_Prune(b *testing.B) {
 	fm := NewFeatureMap(65536)
+	ts := int64(Window1hNS * 2)
 	for i := 0; i < 1000; i++ {
 		fm.Ingest(codec.Event{
 			UserID: fmt.Sprintf("user_%d", i),
 			Action: "click",
 			Value:  1.0,
-			TS:     int64(i),
+			TS:     ts - int64(i),
 		})
 	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		fm.prune(1000000, 500)
+		fm.Prune(ts)
 	}
 }

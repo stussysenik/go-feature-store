@@ -104,3 +104,12 @@ func EncodeBatchResponses(buf []byte, fvs []FeatureVector) int {
 	}
 	return pos
 }
+
+func EncodeBatchQuery(buf []byte, queries []Query) int {
+	pos := 0
+	pos += PutUvarint(buf[pos:], uint64(len(queries)))
+	for _, q := range queries {
+		pos += EncodeQuery(buf[pos:], q)
+	}
+	return pos
+}

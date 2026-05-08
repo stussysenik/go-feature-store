@@ -195,8 +195,8 @@ func TestFeatureMap_Prune(t *testing.T) {
 	fm := NewFeatureMap(1024)
 
 	baseTS := time.Now().UnixNano()
-	fm.Ingest(codec.Event{UserID: "user_1", Action: "a", Value: 5.0, TS: baseTS - 2*DefaultWindowNS})
-	fm.Ingest(codec.Event{UserID: "user_1", Action: "b", Value: 10.0, TS: baseTS - DefaultWindowNS - 1})
+	fm.Ingest(codec.Event{UserID: "user_1", Action: "a", Value: 5.0, TS: baseTS - 2*Window1hNS})
+	fm.Ingest(codec.Event{UserID: "user_1", Action: "b", Value: 10.0, TS: baseTS - Window1hNS - 1})
 	fm.Ingest(codec.Event{UserID: "user_1", Action: "c", Value: 20.0, TS: baseTS - 1})
 
 	fv := fm.Get("user_1")
@@ -207,14 +207,14 @@ func TestFeatureMap_Prune(t *testing.T) {
 		pool.PutFeatureVector(fv)
 	}
 
-	fm.prune(baseTS, DefaultWindowNS)
+	fm.Prune(baseTS)
 
 	fv = fm.Get("user_1")
 	if fv == nil || fv.CountActions1h != 1 {
-		t.Errorf("after prune: count=%d, want 1", fv.CountActions1h)
+		t.Errorf("after 1h prune: count=%d, want 1", fv.CountActions1h)
 	}
 	if fv != nil && fv.SumValue10m != 20.0 {
-		t.Errorf("after prune: sum=%v, want 20.0", fv.SumValue10m)
+		t.Errorf("after 1h prune: sum=%v, want 20.0", fv.SumValue10m)
 	}
 	if fv != nil {
 		pool.PutFeatureVector(fv)
@@ -225,14 +225,39 @@ func TestFeatureMap_Prune(t *testing.T) {
 	}
 }
 
-func TestFeatureMap_PruneNonExistentUser(t *testing.T) {
-	// User was pruned but entry cleaned up — should not panic
+func TestFeatureMap_Prune10mOnly(t *testing.T) {
 	fm := NewFeatureMap(1024)
 
 	baseTS := time.Now().UnixNano()
-	fm.Ingest(codec.Event{UserID: "u", Action: "a", Value: 1.0, TS: baseTS - 2*DefaultWindowNS})
+	fm.Ingest(codec.Event{UserID: "user_2", Action: "a", Value: 100.0, TS: baseTS - Window10mNS - 1})
+	fm.Ingest(codec.Event{UserID: "user_2", Action: "b", Value: 50.0, TS: baseTS - 1})
 
-	fm.prune(baseTS, DefaultWindowNS)
+	fm.Prune(baseTS)
+
+	fv := fm.Get("user_2")
+	if fv == nil {
+		t.Fatal("user_2 not found")
+	}
+	if fv.SumValue10m != 50.0 {
+		t.Errorf("SumValue10m after 10m prune: got %v, want 50.0 (old event pruned from 10m)", fv.SumValue10m)
+	}
+	if fv.CountActions1h != 2 {
+		t.Errorf("CountActions1h after 10m prune: got %d, want 2 (both events still within 1h)", fv.CountActions1h)
+	}
+	pool.PutFeatureVector(fv)
+
+	if got := fm.Len(); got != 2 {
+		t.Errorf("ring buffer len: got %d, want 2 (event kept for 1h tracking)", got)
+	}
+}
+
+func TestFeatureMap_PruneNonExistentUser(t *testing.T) {
+	fm := NewFeatureMap(1024)
+
+	baseTS := time.Now().UnixNano()
+	fm.Ingest(codec.Event{UserID: "u", Action: "a", Value: 1.0, TS: baseTS - 2*Window1hNS})
+
+	fm.Prune(baseTS)
 
 	if got := fm.Len(); got != 0 {
 		t.Errorf("ring buffer len: got %d, want 0", got)
@@ -291,7 +316,7 @@ func TestFeatureMap_ReadDuringPrune(t *testing.T) {
 			UserID: fmt.Sprintf("user_%d", i),
 			Action: "click",
 			Value:  1.0,
-			TS:     baseTS - DefaultWindowNS - int64(i),
+			TS:     baseTS - Window1hNS - int64(i),
 		})
 	}
 
@@ -299,7 +324,7 @@ func TestFeatureMap_ReadDuringPrune(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		fm.prune(baseTS, DefaultWindowNS)
+		fm.Prune(baseTS)
 	}()
 
 	for i := 0; i < 100; i++ {

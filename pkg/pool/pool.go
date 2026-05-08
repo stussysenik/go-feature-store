@@ -8,7 +8,7 @@ import (
 
 const (
 	FrameBufSize  = 4096
-	EncodeBufSize = 256
+	EncodeBufSize = 1024
 )
 
 var FramePool = sync.Pool{

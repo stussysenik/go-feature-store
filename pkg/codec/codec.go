@@ -15,6 +15,7 @@ const (
 	TypeAck           uint8 = 0x05
 	TypeBatchEvent    uint8 = 0x06
 	TypeBatchResponse uint8 = 0x07
+	TypeBatchQuery    uint8 = 0x08
 )
 
 const (
